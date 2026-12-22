@@ -6,3 +6,345 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+enum UserRole {
+  CUSTOMER
+  RESTAURANT
+  RIDER
+  ADMIN
+}
+
+enum OrderStatus {
+  PLACED
+  ACCEPTED
+  READY
+  PICKED_UP
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  REFUNDED
+}
+
+enum RiderAvailability {
+  OFFLINE
+  AVAILABLE
+  BUSY
+}
+
+enum OfferStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  CANCELLED
+}
+
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  phone        String?  @unique
+  passwordHash String
+  role         UserRole
+  isActive     Boolean  @default(true)
+
+  customer   Customer?
+  restaurant Restaurant?
+  rider      Rider?
+  authSessions AuthSession[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([role, isActive])
+  @@map("users")
+}
+
+model Customer {
+  id     String @id @default(uuid())
+  userId String @unique
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  orders Order[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("customers")
+}
+
+model Restaurant {
+  id     String @id @default(uuid())
+  userId String @unique
+
+  name      String
+  latitude  Float
+  longitude Float
+  isActive  Boolean @default(true)
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  orders Order[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive])
+  @@map("restaurants")
+}
+
+model Rider {
+  id     String @id @default(uuid())
+  userId String @unique
+
+  name         String
+  capacity     Int
+  activeOrders Int               @default(0)
+  availability RiderAvailability @default(OFFLINE)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  offers   RiderOffer[]
+  orders   Order[]
+  location RiderLocation?
+
+  lastSeenAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([availability, activeOrders])
+  @@map("riders")
+}
+
+model Order {
+  id String @id @default(uuid())
+
+  customerId   String
+  restaurantId String
+  riderId      String?
+
+  status OrderStatus @default(PLACED)
+
+  total Int
+
+  deliveryAddress String
+  deliveryLat     Float
+  deliveryLng     Float
+
+  customer   Customer   @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  rider      Rider?     @relation(fields: [riderId], references: [id], onDelete: Restrict)
+
+  items   OrderItem[]
+  payment Payment?
+  offers  RiderOffer[]
+  events  OrderEvent[]
+
+  placedAt    DateTime  @default(now())
+  acceptedAt  DateTime?
+  readyAt     DateTime?
+  pickedUpAt  DateTime?
+  deliveredAt DateTime?
+  cancelledAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([customerId, createdAt])
+  @@index([restaurantId, status])
+  @@index([riderId, status])
+  @@index([status, readyAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id      String @id @default(uuid())
+  orderId String
+
+  name      String
+  quantity  Int
+  unitPrice Int
+  subtotal  Int
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@map("order_items")
+}
+
+model Payment {
+  id      String @id @default(uuid())
+  orderId String @unique
+
+  amount Int
+  status PaymentStatus @default(PENDING)
+
+  provider    String  @default("MOCK")
+  providerRef String? @unique
+
+  paidAt   DateTime?
+  failedAt DateTime?
+
+  order         Order          @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  webhookEvents WebhookEvent[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, createdAt])
+  @@map("payments")
+}
+
+model RiderOffer {
+  id String @id @default(uuid())
+
+  orderId String
+  riderId String
+
+  status OfferStatus @default(PENDING)
+
+  offeredAt  DateTime  @default(now())
+  expiresAt  DateTime
+  acceptedAt DateTime?
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  rider Rider @relation(fields: [riderId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([orderId, riderId])
+  @@index([riderId, status, expiresAt])
+  @@index([orderId, status])
+  @@map("rider_offers")
+}
+
+model RiderLocation {
+  id      String @id @default(uuid())
+  riderId String @unique
+
+  latitude  Float
+  longitude Float
+
+  heading Float?
+  speed   Float?
+
+  recordedAt DateTime @default(now())
+
+  rider Rider @relation(fields: [riderId], references: [id], onDelete: Cascade)
+
+  @@index([recordedAt])
+  @@map("rider_locations")
+}
+
+model OrderEvent {
+  id      String @id @default(uuid())
+  orderId String
+
+  fromStatus OrderStatus?
+  toStatus   OrderStatus?
+
+  eventType String
+  metadata  Json?
+
+  createdAt DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([orderId, createdAt])
+  @@map("order_events")
+}
+
+model IdempotencyRecord {
+  id String @id @default(uuid())
+
+  scope       String
+  key         String
+  requestHash String
+
+  response   Json?
+  resourceId String?
+
+  createdAt DateTime  @default(now())
+  expiresAt DateTime?
+
+  @@unique([scope, key])
+  @@index([expiresAt])
+  @@map("idempotency_records")
+}
+
+model WebhookEvent {
+  id String @id @default(uuid())
+
+  providerEventId String  @unique
+  paymentId       String?
+
+  eventType String
+  rawBody   String
+
+  signatureTime   DateTime
+  processedAt     DateTime?
+  processingError String?
+
+  payment Payment? @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+
+  @@index([paymentId, createdAt])
+  @@map("webhook_events")
+}
+
+model OutboxEvent {
+  id String @id @default(uuid())
+
+  aggregateType String
+  aggregateId   String
+
+  eventType String
+  payload   Json
+
+  status   OutboxStatus @default(PENDING)
+  attempts Int          @default(0)
+
+  availableAt DateTime  @default(now())
+  lockedAt    DateTime?
+  processedAt DateTime?
+  lastError   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, availableAt])
+  @@index([aggregateType, aggregateId])
+  @@map("outbox_events")
+}
+
+
+model AuthSession {
+  id               String    @id @default(uuid())
+  userId           String
+  refreshTokenHash String    @unique
+
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  replacedById String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+  @@map("auth_sessions")
+}
