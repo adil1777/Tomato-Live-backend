@@ -1,0 +1,66 @@
+
+import { ValidationPipe } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+
+import {
+  DocumentBuilder,
+  SwaggerModule,
+} from '@nestjs/swagger';
+
+import helmet from 'helmet';
+
+import { AppModule } from './app.module.js';
+
+async function bootstrap(): Promise<void> {
+  const app = await NestFactory.create(AppModule);
+
+  // Security headers
+  app.use(helmet());
+
+  // Global API prefix
+  app.setGlobalPrefix('api', {
+    exclude: ['docs', 'docs-json'],
+  });
+
+  // Global request validation
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+      transformOptions: {
+        enableImplicitConversion: true,
+      },
+    }),
+  );
+
+  // Swagger configuration
+  const swaggerConfig = new DocumentBuilder()
+    .setTitle('Tomato Live API')
+    .setDescription(
+      'Order dispatch and real-time rider tracking API',
+    )
+    .setVersion('1.0')
+    .addBearerAuth()
+    .build();
+
+  const document = SwaggerModule.createDocument(
+    app,
+    swaggerConfig,
+  );
+
+  SwaggerModule.setup('docs', app, document);
+
+  // Graceful shutdown
+  app.enableShutdownHooks();
+
+  await app.listen(process.env.PORT ?? 3000);
+
+  console.log(
+    `Tomato Live API running on http://localhost:${process.env.PORT ?? 3000}`,
+  );
+
+  console.log('Swagger: http://localhost:3000/docs');
+}
+
+bootstrap();

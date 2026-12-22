@@ -1,0 +1,53 @@
+
+import {
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
+
+import { ConfigService } from '@nestjs/config';
+import { Redis } from 'ioredis';
+
+@Injectable()
+export class RedisService
+  implements OnModuleInit, OnModuleDestroy
+{
+  private readonly logger = new Logger(RedisService.name);
+
+  readonly client: Redis;
+
+  constructor(private readonly configService: ConfigService) {
+    this.client = new Redis({
+      host: this.configService.getOrThrow<string>('redis.host'),
+
+      port: this.configService.getOrThrow<number>('redis.port'),
+
+      password: this.configService.getOrThrow<string>(
+        'redis.password',
+      ),
+
+      lazyConnect: true,
+
+      maxRetriesPerRequest: null,
+
+      enableReadyCheck: true,
+    });
+
+    this.client.on('error', (error) => {
+      this.logger.error(`Redis connection error: ${error.message}`);
+    });
+  }
+
+  async onModuleInit(): Promise<void> {
+    await this.client.connect();
+
+    this.logger.log('Redis connected successfully');
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    if (this.client.status === 'ready') {
+      await this.client.quit();
+    }
+  }
+}
