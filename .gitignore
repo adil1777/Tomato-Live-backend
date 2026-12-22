@@ -57,3 +57,11 @@ pids
 
 # Diagnostic reports (https://nodejs.org/api/report.html)
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
+
+
+# Prisma generated client (if generated locally)
+src/generated/prisma/
+
+# Docker / local data
+postgres_data/
+redis_data/
