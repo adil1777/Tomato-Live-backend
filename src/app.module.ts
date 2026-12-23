@@ -14,6 +14,9 @@ import { EvaluationModule } from './evaluation/evaluation.module.js';
 import { OrdersModule } from './orders/orders.module.js';
 import { OrderEventsModule } from './order-events/orders-events.module.js';
 import { RidersModule } from './riders/riders.module.js';
+import { DispatchModule } from './dispatch/dispatch.module.js';
+import { BullModule } from '@nestjs/bullmq';
+import { ConfigService } from '@nestjs/config';
 
 @Module({
   imports: [
@@ -31,6 +34,18 @@ import { RidersModule } from './riders/riders.module.js';
       },
     ]),
 
+    BullModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        connection: {
+          host: config.getOrThrow<string>('redis.host'),
+          port: config.getOrThrow<number>('redis.port'),
+          password: config.get<string>('redis.password') || undefined,
+          maxRetriesPerRequest: null,
+        },
+      }),
+    }),
+
     DatabaseModule,
     RedisModule,
     AuthModule,
@@ -38,6 +53,7 @@ import { RidersModule } from './riders/riders.module.js';
     OrdersModule,
     OrderEventsModule,
     RidersModule,
+    DispatchModule,
   ],
 
   providers: [

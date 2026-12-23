@@ -14,10 +14,13 @@ import {
   assertOrderTransition,
   assertRoleCanTransition,
 } from './orders-state-machine.js';
+import { DispatchService } from '../dispatch/dispatch.service.js';
 
 @Injectable()
 export class OrdersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService,
+              private readonly dispatchService: DispatchService,
+  ) {}
 
   async createOrder(
     userId: string,
