@@ -59,9 +59,9 @@ model User {
   role         UserRole
   isActive     Boolean  @default(true)
 
-  customer   Customer?
-  restaurant Restaurant?
-  rider      Rider?
+  customer     Customer?
+  restaurant   Restaurant?
+  rider        Rider?
   authSessions AuthSession[]
 
   createdAt DateTime @default(now())
@@ -93,8 +93,9 @@ model Restaurant {
   longitude Float
   isActive  Boolean @default(true)
 
-  user   User    @relation(fields: [userId], references: [id], onDelete: Restrict)
-  orders Order[]
+  user      User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  orders    Order[]
+  menuItems MenuItem[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -178,8 +179,27 @@ model OrderItem {
 
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
+  menuItemId String?
+  menuItem   MenuItem? @relation(fields: [menuItemId], references: [id], onDelete: SetNull)
+
   @@index([orderId])
   @@map("order_items")
+}
+
+model MenuItem {
+  id           String  @id @default(uuid())
+  restaurantId String
+  name         String
+  price        Int // Amount in paise
+  isAvailable  Boolean @default(true)
+
+  restaurant Restaurant  @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  orderItems OrderItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([restaurantId, isAvailable])
 }
 
 model Payment {
@@ -329,11 +349,10 @@ model OutboxEvent {
   @@map("outbox_events")
 }
 
-
 model AuthSession {
-  id               String    @id @default(uuid())
+  id               String @id @default(uuid())
   userId           String
-  refreshTokenHash String    @unique
+  refreshTokenHash String @unique
 
   expiresAt    DateTime
   revokedAt    DateTime?

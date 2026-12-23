@@ -57,6 +57,7 @@ export const ModelName = {
   Rider: 'Rider',
   Order: 'Order',
   OrderItem: 'OrderItem',
+  MenuItem: 'MenuItem',
   Payment: 'Payment',
   RiderOffer: 'RiderOffer',
   RiderLocation: 'RiderLocation',
@@ -165,10 +166,24 @@ export const OrderItemScalarFieldEnum = {
   name: 'name',
   quantity: 'quantity',
   unitPrice: 'unitPrice',
-  subtotal: 'subtotal'
+  subtotal: 'subtotal',
+  menuItemId: 'menuItemId'
 } as const
 
 export type OrderItemScalarFieldEnum = (typeof OrderItemScalarFieldEnum)[keyof typeof OrderItemScalarFieldEnum]
+
+
+export const MenuItemScalarFieldEnum = {
+  id: 'id',
+  restaurantId: 'restaurantId',
+  name: 'name',
+  price: 'price',
+  isAvailable: 'isAvailable',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type MenuItemScalarFieldEnum = (typeof MenuItemScalarFieldEnum)[keyof typeof MenuItemScalarFieldEnum]
 
 
 export const PaymentScalarFieldEnum = {

@@ -1,12 +1,8 @@
-
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 
 import { ConfigModule } from '@nestjs/config';
-import {
-  ThrottlerGuard,
-  ThrottlerModule,
-} from '@nestjs/throttler';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 
 import configuration from './config/configuration.js';
 import { envValidationSchema } from './config/env.validation.js';
@@ -15,7 +11,8 @@ import { DatabaseModule } from './database/database.module.js';
 import { RedisModule } from './redis/redis.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { EvaluationModule } from './evaluation/evaluation.module.js';
-import { OrderModule } from './order/order.module.js';
+import { OrdersModule } from './orders/orders.module.js';
+import { OrderEventsModule } from './order-events/orders-events.module.js';
 
 @Module({
   imports: [
@@ -37,7 +34,8 @@ import { OrderModule } from './order/order.module.js';
     RedisModule,
     AuthModule,
     EvaluationModule,
-    OrderModule,
+    OrdersModule,
+    OrderEventsModule,
   ],
 
   providers: [
