@@ -11,6 +11,8 @@ import helmet from 'helmet';
 
 import { AppModule } from './app.module.js';
 
+import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
+
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule);
 
@@ -50,6 +52,8 @@ async function bootstrap(): Promise<void> {
   );
 
   SwaggerModule.setup('docs', app, document);
+
+  app.useGlobalFilters(new HttpExceptionFilter());
 
   // Graceful shutdown
   app.enableShutdownHooks();
