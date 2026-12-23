@@ -13,6 +13,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { EvaluationModule } from './evaluation/evaluation.module.js';
 import { OrdersModule } from './orders/orders.module.js';
 import { OrderEventsModule } from './order-events/orders-events.module.js';
+import { RidersModule } from './riders/riders.module.js';
 
 @Module({
   imports: [
@@ -36,6 +37,7 @@ import { OrderEventsModule } from './order-events/orders-events.module.js';
     EvaluationModule,
     OrdersModule,
     OrderEventsModule,
+    RidersModule,
   ],
 
   providers: [

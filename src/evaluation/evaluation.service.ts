@@ -15,7 +15,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import { RedisService } from '../redis/redis.service.js';
 
 import { CreateActorsDto } from './dto/create-actors.dto.js';
-import type { CreatedActors } from './interfaces/created-actors.interface.js';
+import  { CreatedActors } from './types/created-actors.type.js';
 
 @Injectable()
 export class EvaluationService {

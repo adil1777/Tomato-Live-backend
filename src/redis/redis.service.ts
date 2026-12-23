@@ -1,4 +1,3 @@
-
 import {
   Injectable,
   Logger,
@@ -10,9 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { Redis } from 'ioredis';
 
 @Injectable()
-export class RedisService
-  implements OnModuleInit, OnModuleDestroy
-{
+export class RedisService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RedisService.name);
 
   readonly client: Redis;
@@ -23,9 +20,7 @@ export class RedisService
 
       port: this.configService.getOrThrow<number>('redis.port'),
 
-      password: this.configService.getOrThrow<string>(
-        'redis.password',
-      ),
+      password: this.configService.getOrThrow<string>('redis.password'),
 
       lazyConnect: true,
 
@@ -37,6 +32,10 @@ export class RedisService
     this.client.on('error', (error) => {
       this.logger.error(`Redis connection error: ${error.message}`);
     });
+  }
+
+  getClient(): Redis {
+    return this.client;
   }
 
   async onModuleInit(): Promise<void> {
