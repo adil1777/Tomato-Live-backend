@@ -19,9 +19,12 @@ import { BullModule } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import { TrackingModule } from './tracking/tracking.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
+import { ScheduleModule } from '@nestjs/schedule';
+import { OutboxModule } from './outbox/outbox.module.js';
 
 @Module({
   imports: [
+    ScheduleModule.forRoot(),
     ConfigModule.forRoot({
       isGlobal: true,
       load: [configuration],
@@ -58,6 +61,7 @@ import { PaymentsModule } from './payments/payments.module.js';
     DispatchModule,
     TrackingModule,
     PaymentsModule,
+    OutboxModule,
   ],
 
   providers: [

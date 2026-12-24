@@ -9,7 +9,11 @@ import { PrismaService } from '../database/prisma.service.js';
 import { CreateOrderDto } from './dto/create-order.dto.js';
 
 import { ForbiddenException } from '@nestjs/common';
-import { OrderStatus, UserRole } from '../generated/prisma/client.js';
+import {
+  OrderStatus,
+  UserRole,
+  OutboxStatus,
+} from '../generated/prisma/client.js';
 import {
   assertOrderTransition,
   assertRoleCanTransition,
@@ -18,8 +22,9 @@ import { DispatchService } from '../dispatch/dispatch.service.js';
 
 @Injectable()
 export class OrdersService {
-  constructor(private readonly prisma: PrismaService,
-              private readonly dispatchService: DispatchService,
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly dispatchService: DispatchService,
   ) {}
 
   async createOrder(
@@ -407,6 +412,20 @@ export class OrdersService {
           status: 'PENDING',
         },
       });
+
+      if (nextStatus === OrderStatus.READY) {
+        await tx.outboxEvent.create({
+          data: {
+            aggregateType: 'ORDER',
+            aggregateId: order.id,
+            eventType: 'ORDER_READY',
+            payload: {
+              orderId: order.id,
+            },
+            status: OutboxStatus.PENDING,
+          },
+        });
+      }
 
       return tx.order.findUnique({
         where: { id: orderId },

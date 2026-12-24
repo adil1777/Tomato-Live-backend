@@ -8,3 +8,7 @@ export const DISPATCH_JOB = {
 export const OFFER_TIMEOUT_SECONDS = 30;
 
 export const MAX_DISPATCH_ATTEMPTS = 20;
+
+export const DISPATCH_JOB_START = 'start-dispatch';
+
+export const DISPATCH_JOB_EXPIRE_OFFER = 'expire-offer';

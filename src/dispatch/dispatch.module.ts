@@ -10,9 +10,10 @@ import { DispatchController } from './dispatch.controller.js';
 
 @Module({
   imports: [
-    BullModule.registerQueue({
-      name: DISPATCH_QUEUE,
-    }),
+    BullModule.registerQueue(
+      { name: DISPATCH_QUEUE },
+      { name: 'notifications' },
+    ),
     RidersModule,
   ],
   controllers: [DispatchController],

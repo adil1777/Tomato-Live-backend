@@ -6,12 +6,13 @@ import {
 } from '@nestjs/common';
 
 import { ConfigService } from '@nestjs/config';
-import {
-  createHmac,
-  timingSafeEqual,
-} from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 
-import { Prisma, PaymentStatus, OrderStatus } from '../generated/prisma/client.js';
+import {
+  Prisma,
+  PaymentStatus,
+  OrderStatus,
+} from '../generated/prisma/client.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { PaymentWebhookDto } from './dto/payment-webhook.dto.js';
 
@@ -24,10 +25,7 @@ export class PaymentsService {
     private readonly config: ConfigService,
   ) {}
 
-  private verifySignature(
-    rawBody: Buffer,
-    signatureHeader: string,
-  ): number {
+  private verifySignature(rawBody: Buffer, signatureHeader: string): number {
     if (!signatureHeader || !Buffer.isBuffer(rawBody)) {
       throw new UnauthorizedException('Missing webhook signature.');
     }
@@ -48,16 +46,11 @@ export class PaymentsService {
 
     const now = Math.floor(Date.now() / 1000);
 
-    if (
-      Math.abs(now - timestamp) >
-      this.timestampToleranceSeconds
-    ) {
+    if (Math.abs(now - timestamp) > this.timestampToleranceSeconds) {
       throw new UnauthorizedException('Webhook timestamp expired.');
     }
 
-    const secret = this.config.getOrThrow<string>(
-      'payments.webhookSecret',
-    );
+    const secret = this.config.getOrThrow<string>('payments.webhookSecret');
 
     const expectedSignature = createHmac('sha256', secret)
       .update(`${timestamp}.`)
@@ -77,14 +70,8 @@ export class PaymentsService {
     return timestamp;
   }
 
-  async handleWebhook(
-    rawBody: Buffer,
-    signatureHeader: string,
-  ) {
-    const signatureTime = this.verifySignature(
-      rawBody,
-      signatureHeader,
-    );
+  async handleWebhook(rawBody: Buffer, signatureHeader: string) {
+    const signatureTime = this.verifySignature(rawBody, signatureHeader);
 
     let payload: PaymentWebhookDto;
 
@@ -99,9 +86,7 @@ export class PaymentsService {
     return this.processPaymentSucceeded(payload, signatureTime, rawBody);
   }
 
-  private async validatePayload(
-    payload: PaymentWebhookDto,
-  ): Promise<void> {
+  private async validatePayload(payload: PaymentWebhookDto): Promise<void> {
     const { validate } = await import('class-validator');
     const { plainToInstance } = await import('class-transformer');
 
@@ -130,7 +115,7 @@ export class PaymentsService {
               providerEventId: payload.id,
               eventType: payload.type,
               rawBody: rawBody.toString('utf8'),
-             signatureTime: new Date(signatureTime * 1000),
+              signatureTime: new Date(signatureTime * 1000),
             },
           });
 
@@ -176,9 +161,7 @@ export class PaymentsService {
           }
 
           if (payment.status !== PaymentStatus.PENDING) {
-            throw new ConflictException(
-              'Payment is not in a payable state.',
-            );
+            throw new ConflictException('Payment is not in a payable state.');
           }
 
           const order = await tx.order.findUnique({
@@ -276,12 +259,18 @@ export class PaymentsService {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
       ) {
-        return {
-          success: true,
-          message: 'Webhook event already processed.',
-        };
-      }
+        const existingEvent = await this.prisma.webhookEvent.findUnique({
+          where: { providerEventId: payload.id },
+          select: { id: true },
+        });
 
+        if (existingEvent) {
+          return {
+            success: true,
+            message: 'Webhook event already processed.',
+          };
+        }
+      }
       throw error;
     }
   }
