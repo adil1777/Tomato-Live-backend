@@ -5,12 +5,10 @@ import {
   Post,
   Body,
   UseGuards,
+  Get,
 } from '@nestjs/common';
 
-import {
-  ApiBearerAuth,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 
 import { UserRole } from '../generated/prisma/client.js';
 
@@ -27,9 +25,7 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 @Controller('riders/:id/offers')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class DispatchController {
-  constructor(
-    private readonly dispatchService: DispatchService,
-  ) {}
+  constructor(private readonly dispatchService: DispatchService) {}
 
   @Post(':offerId/accept')
   @Roles(UserRole.RIDER)
@@ -38,11 +34,7 @@ export class DispatchController {
     @Param('id', ParseUUIDPipe) riderId: string,
     @Param('offerId', ParseUUIDPipe) offerId: string,
   ) {
-    return this.dispatchService.acceptOffer(
-      user.id,
-      riderId,
-      offerId,
-    );
+    return this.dispatchService.acceptOffer(user.id, riderId, offerId);
   }
 
   @Post(':offerId/reject')
@@ -59,5 +51,14 @@ export class DispatchController {
       offerId,
       dto.reason,
     );
+  }
+
+  @Get()
+  @Roles(UserRole.RIDER)
+  getRiderOffers(
+    @CurrentUser() user: { id: string },
+    @Param('id', ParseUUIDPipe) riderId: string,
+  ) {
+    return this.dispatchService.getRiderOffers(user.id, riderId);
   }
 }

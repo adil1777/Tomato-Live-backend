@@ -496,4 +496,46 @@ async rejectOffer(
   };
 }
 
+async getRiderOffers(userId: string, riderId: string) {
+  const rider = await this.prisma.rider.findFirst({
+    where: {
+      id: riderId,
+      userId,
+    },
+    select: {
+      id: true,
+    },
+  });
+
+  if (!rider) {
+    throw new ForbiddenException(
+      'You cannot access offers for this rider.',
+    );
+  }
+
+  const offers = await this.prisma.riderOffer.findMany({
+    where: {
+      riderId,
+      status: OfferStatus.PENDING,
+      expiresAt: {
+        gt: new Date(),
+      },
+    },
+    select: {
+      id: true,
+      orderId: true,
+    },
+    orderBy: {
+      offeredAt: 'desc',
+    },
+  });
+
+  return {
+    offers: offers.map((offer) => ({
+      offer_id: offer.id,
+      order_id: offer.orderId,
+    })),
+  };
+}
+
 }

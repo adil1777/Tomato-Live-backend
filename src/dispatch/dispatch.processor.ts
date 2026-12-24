@@ -4,9 +4,7 @@ import { Logger } from '@nestjs/common';
 
 import { PrismaService } from '../database/prisma.service.js';
 
-import {
-  OfferStatus,
-} from '../generated/prisma/client.js';
+import { OfferStatus } from '../generated/prisma/client.js';
 
 import {
   DISPATCH_QUEUE,
@@ -58,28 +56,44 @@ export class DispatchProcessor extends WorkerHost {
     }
   }
 
-  private async expireOffer(
-    data: ExpireOfferJobData,
-  ): Promise<void> {
-    const result = await this.prisma.riderOffer.updateMany({
-      where: {
-        id: data.offerId,
-        orderId: data.orderId,
-        status: OfferStatus.PENDING,
-        expiresAt: { lte: new Date() },
-      },
-      data: {
-        status: OfferStatus.EXPIRED,
-      },
+  private async expireOffer(data: ExpireOfferJobData): Promise<void> {
+    const expired = await this.prisma.$transaction(async (tx) => {
+      // Use the same lock order as acceptance: order first.
+      const orders = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id
+      FROM orders
+      WHERE id = ${data.orderId}
+      FOR UPDATE
+    `;
+
+      if (orders.length === 0) {
+        return false;
+      }
+
+      const result = await tx.riderOffer.updateMany({
+        where: {
+          id: data.offerId,
+          orderId: data.orderId,
+          status: OfferStatus.PENDING,
+          expiresAt: {
+            lte: new Date(),
+          },
+        },
+        data: {
+          status: OfferStatus.EXPIRED,
+        },
+      });
+
+      return result.count === 1;
     });
 
-    if (result.count === 0) {
-      // It may already have been accepted, rejected, or expired.
+    if (!expired) {
       return;
     }
 
     this.logger.log(`Offer ${data.offerId} expired.`);
 
+    // This happens after the expiration transaction commits.
     await this.dispatchService.enqueueDispatch(data.orderId);
   }
 }
