@@ -38,6 +38,10 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     return this.client;
   }
 
+  duplicateClient(): Redis {
+    return this.client.duplicate();
+  }
+
   async onModuleInit(): Promise<void> {
     await this.client.connect();
 

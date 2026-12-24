@@ -17,6 +17,7 @@ import { RidersModule } from './riders/riders.module.js';
 import { DispatchModule } from './dispatch/dispatch.module.js';
 import { BullModule } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
+import { TrackingModule } from './tracking/tracking.module.js';
 
 @Module({
   imports: [
@@ -54,6 +55,7 @@ import { ConfigService } from '@nestjs/config';
     OrderEventsModule,
     RidersModule,
     DispatchModule,
+    TrackingModule,
   ],
 
   providers: [
