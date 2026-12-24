@@ -18,6 +18,7 @@ import { DispatchModule } from './dispatch/dispatch.module.js';
 import { BullModule } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import { TrackingModule } from './tracking/tracking.module.js';
+import { PaymentsModule } from './payments/payments.module.js';
 
 @Module({
   imports: [
@@ -56,6 +57,7 @@ import { TrackingModule } from './tracking/tracking.module.js';
     RidersModule,
     DispatchModule,
     TrackingModule,
+    PaymentsModule,
   ],
 
   providers: [

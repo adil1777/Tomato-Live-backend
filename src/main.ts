@@ -1,11 +1,7 @@
-
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
-import {
-  DocumentBuilder,
-  SwaggerModule,
-} from '@nestjs/swagger';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
 import helmet from 'helmet';
 
@@ -14,7 +10,9 @@ import { AppModule } from './app.module.js';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, {
+    rawBody: true,
+  });
 
   // Security headers
   app.use(helmet());
@@ -39,17 +37,12 @@ async function bootstrap(): Promise<void> {
   // Swagger configuration
   const swaggerConfig = new DocumentBuilder()
     .setTitle('Tomato Live API')
-    .setDescription(
-      'Order dispatch and real-time rider tracking API',
-    )
+    .setDescription('Order dispatch and real-time rider tracking API')
     .setVersion('1.0')
     .addBearerAuth()
     .build();
 
-  const document = SwaggerModule.createDocument(
-    app,
-    swaggerConfig,
-  );
+  const document = SwaggerModule.createDocument(app, swaggerConfig);
 
   SwaggerModule.setup('docs', app, document);
 
