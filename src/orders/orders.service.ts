@@ -13,12 +13,14 @@ import {
   OrderStatus,
   UserRole,
   OutboxStatus,
+  RiderAvailability,
 } from '../generated/prisma/client.js';
 import {
   assertOrderTransition,
   assertRoleCanTransition,
 } from './orders-state-machine.js';
 import { DispatchService } from '../dispatch/dispatch.service.js';
+import { canTransitionOrder } from '../common/constants/order-transitions.js';
 
 @Injectable()
 export class OrdersService {
@@ -459,4 +461,154 @@ export class OrdersService {
       throw new ForbiddenException('You are not allowed to access this order.');
     }
   }
+
+ private async transitionOrder(
+  orderId: string,
+  nextStatus: OrderStatus,
+): Promise<void> {
+  await this.prisma.$transaction(async (tx) => {
+    // All assignment and lifecycle operations must lock
+    // the order before locking its rider.
+    const locked = await tx.$queryRaw<
+      Array<{ id: string }>
+    >`
+      SELECT id
+      FROM orders
+      WHERE id = ${orderId}
+      FOR UPDATE
+    `;
+
+    if (locked.length === 0) {
+      throw new NotFoundException('Order not found.');
+    }
+
+    const order = await tx.order.findUnique({
+      where: { id: orderId },
+      select: {
+        id: true,
+        status: true,
+        riderId: true,
+      },
+    });
+
+    if (!order) {
+      throw new NotFoundException('Order not found.');
+    }
+
+    const previousStatus = order.status;
+
+    if (!canTransitionOrder(previousStatus, nextStatus)) {
+      throw new ConflictException(
+        `Invalid order transition: ${previousStatus} -> ${nextStatus}`,
+      );
+    }
+
+    // Release capacity in the same transaction as the
+    // terminal status change.
+    if (
+      nextStatus === OrderStatus.DELIVERED ||
+      nextStatus === OrderStatus.CANCELLED
+    ) {
+      if (order.riderId) {
+        const lockedRiders = await tx.$queryRaw<
+          Array<{ id: string }>
+        >`
+          SELECT id
+          FROM riders
+          WHERE id = ${order.riderId}
+          FOR UPDATE
+        `;
+
+        if (lockedRiders.length === 0) {
+          throw new NotFoundException('Rider not found.');
+        }
+
+        const rider = await tx.rider.findUnique({
+          where: { id: order.riderId },
+          select: {
+            id: true,
+            activeOrders: true,
+            capacity: true,
+          },
+        });
+
+        if (!rider || rider.activeOrders <= 0) {
+          throw new ConflictException(
+            'Rider capacity counter is inconsistent.',
+          );
+        }
+
+        const activeOrders = rider.activeOrders - 1;
+
+        await tx.rider.update({
+          where: { id: rider.id },
+          data: {
+            activeOrders,
+            availability:
+              activeOrders < rider.capacity
+                ? RiderAvailability.AVAILABLE
+                : RiderAvailability.BUSY,
+          },
+        });
+
+        await tx.orderEvent.create({
+          data: {
+            orderId,
+            fromStatus: previousStatus,
+            toStatus: nextStatus,
+            eventType: 'RIDER_CAPACITY_RELEASED',
+            metadata: {
+              riderId: rider.id,
+              activeOrders,
+            },
+          },
+        });
+      }
+    }
+
+    await tx.order.update({
+      where: { id: orderId },
+      data: {
+        status: nextStatus,
+        ...(nextStatus === OrderStatus.DELIVERED
+          ? { deliveredAt: new Date() }
+          : {}),
+      },
+    });
+
+    await tx.orderEvent.create({
+      data: {
+        orderId,
+        fromStatus: previousStatus,
+        toStatus: nextStatus,
+        eventType: 'ORDER_STATUS_CHANGED',
+        metadata: {},
+      },
+    });
+
+    await tx.outboxEvent.create({
+      data: {
+        aggregateType: 'ORDER',
+        aggregateId: orderId,
+        eventType:
+          nextStatus === OrderStatus.DELIVERED
+            ? 'ORDER_DELIVERED'
+            : nextStatus === OrderStatus.CANCELLED
+              ? 'ORDER_CANCELLED'
+              : nextStatus === OrderStatus.PICKED_UP
+                ? 'ORDER_PICKED_UP'
+                : nextStatus === OrderStatus.READY
+                  ? 'ORDER_READY'
+                  : 'ORDER_STATUS_CHANGED',
+        payload: {
+          orderId,
+          previousStatus,
+          nextStatus,
+          riderId: order.riderId,
+        },
+        status: OutboxStatus.PENDING,
+      },
+    });
+  });
+}
 }

@@ -538,4 +538,116 @@ async getRiderOffers(userId: string, riderId: string) {
   };
 }
 
+async releaseRiderCapacity(
+  orderId: string,
+  terminalStatus: OrderStatus,
+): Promise<void> {
+  if (
+    terminalStatus !== OrderStatus.DELIVERED &&
+    terminalStatus !== OrderStatus.CANCELLED
+  ) {
+    throw new ConflictException(
+      'Capacity can only be released for terminal order statuses.',
+    );
+  }
+
+  await this.prisma.$transaction(async (tx) => {
+    const lockedOrders = await tx.$queryRaw<
+      Array<{ id: string }>
+    >`
+      SELECT id
+      FROM orders
+      WHERE id = ${orderId}
+      FOR UPDATE
+    `;
+
+    if (lockedOrders.length === 0) {
+      throw new NotFoundException('Order not found.');
+    }
+
+    const order = await tx.order.findUnique({
+      where: { id: orderId },
+      select: {
+        id: true,
+        riderId: true,
+        status: true,
+      },
+    });
+
+    if (!order) {
+      throw new NotFoundException('Order not found.');
+    }
+
+    // Idempotent: a terminal order cannot release capacity again.
+    if (
+      order.status === OrderStatus.DELIVERED ||
+      order.status === OrderStatus.CANCELLED
+    ) {
+      return;
+    }
+
+    if (order.status !== terminalStatus) {
+      throw new ConflictException(
+        'Order status must be updated before releasing capacity.',
+      );
+    }
+
+    if (!order.riderId) {
+      return;
+    }
+
+    await tx.$queryRaw`
+      SELECT id
+      FROM riders
+      WHERE id = ${order.riderId}
+      FOR UPDATE
+    `;
+
+    const rider = await tx.rider.findUnique({
+      where: { id: order.riderId },
+      select: {
+        id: true,
+        activeOrders: true,
+        capacity: true,
+      },
+    });
+
+    if (!rider) {
+      throw new NotFoundException('Rider not found.');
+    }
+
+    if (rider.activeOrders <= 0) {
+      throw new ConflictException(
+        'Rider capacity counter is inconsistent.',
+      );
+    }
+
+    const nextActiveOrders = rider.activeOrders - 1;
+
+    await tx.rider.update({
+      where: { id: rider.id },
+      data: {
+        activeOrders: nextActiveOrders,
+        availability:
+          nextActiveOrders < rider.capacity
+            ? RiderAvailability.AVAILABLE
+            : RiderAvailability.BUSY,
+      },
+    });
+
+    await tx.orderEvent.create({
+      data: {
+        orderId,
+        fromStatus: terminalStatus,
+        toStatus: terminalStatus,
+        eventType: 'RIDER_CAPACITY_RELEASED',
+        metadata: {
+          riderId: rider.id,
+          activeOrders: nextActiveOrders,
+        },
+      },
+    });
+  });
+}
+
 }
