@@ -22,6 +22,8 @@ import { PaymentsModule } from './payments/payments.module.js';
 import { ScheduleModule } from '@nestjs/schedule';
 import { OutboxModule } from './outbox/outbox.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
+import { AppController } from './app.controller.js';
+import { AppService } from './app.service.js';
 
 @Module({
   imports: [
@@ -65,8 +67,9 @@ import { NotificationsModule } from './notifications/notifications.module.js';
     OutboxModule,
     NotificationsModule,
   ],
-
+   controllers: [AppController],
   providers: [
+    AppService,
     {
       provide: APP_GUARD,
       useClass: ThrottlerGuard,
