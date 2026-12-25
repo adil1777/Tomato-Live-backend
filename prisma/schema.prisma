@@ -63,6 +63,7 @@ model User {
   restaurant   Restaurant?
   rider        Rider?
   authSessions AuthSession[]
+  notifications Notification[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -366,4 +367,23 @@ model AuthSession {
   @@index([userId, revokedAt])
   @@index([expiresAt])
   @@map("auth_sessions")
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+
+  userId    String
+  eventId   String?
+  title     String
+  message   String
+  data      Json?
+
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, eventId])
+  @@index([userId, isRead, createdAt])
 }

@@ -1,0 +1,19 @@
+export const NOTIFICATION_QUEUE = 'notifications';
+
+export const NOTIFICATION_JOB_SEND = 'send-notification';
+
+export enum NotificationEvent {
+  PAYMENT_SUCCEEDED = 'PAYMENT_SUCCEEDED',
+  ORDER_ACCEPTED = 'ORDER_ACCEPTED',
+  ORDER_READY = 'ORDER_READY',
+  RIDER_ASSIGNED = 'RIDER_ASSIGNED',
+  ORDER_PICKED_UP = 'ORDER_PICKED_UP',
+  ORDER_DELIVERED = 'ORDER_DELIVERED',
+  ORDER_CANCELLED = 'ORDER_CANCELLED',
+}
+
+export enum NotificationChannel {
+  IN_APP = 'IN_APP',
+  EMAIL = 'EMAIL',
+  SMS = 'SMS',
+}

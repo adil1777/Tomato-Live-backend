@@ -169,7 +169,10 @@ export class OutboxService {
         case 'PAYMENT_SUCCEEDED':
         case 'ORDER_ACCEPTED':
         case 'RIDER_ASSIGNED':
-        case 'ORDER_DELIVERED': {
+        case 'ORDER_DELIVERED':
+        case 'ORDER_PICKED_UP':
+        case 'ORDER_CANCELLED':
+        case 'ORDER_READY': {
           await this.notificationQueue.add(
             'process-notification',
             {

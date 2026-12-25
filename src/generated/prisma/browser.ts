@@ -92,3 +92,8 @@ export type OutboxEvent = Prisma.OutboxEventModel
  * 
  */
 export type AuthSession = Prisma.AuthSessionModel
+/**
+ * Model Notification
+ * 
+ */
+export type Notification = Prisma.NotificationModel

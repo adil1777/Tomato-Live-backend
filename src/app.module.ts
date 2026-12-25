@@ -21,6 +21,7 @@ import { TrackingModule } from './tracking/tracking.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
 import { ScheduleModule } from '@nestjs/schedule';
 import { OutboxModule } from './outbox/outbox.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 
 @Module({
   imports: [
@@ -62,6 +63,7 @@ import { OutboxModule } from './outbox/outbox.module.js';
     TrackingModule,
     PaymentsModule,
     OutboxModule,
+    NotificationsModule,
   ],
 
   providers: [
