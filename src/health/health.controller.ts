@@ -19,27 +19,37 @@ export class HealthController {
   @Get()
   @HttpCode(200)
   async checkHealth() {
+    const services = {
+      database: 'up',
+      redis: 'up',
+    };
+
     try {
-      // Check PostgreSQL
       await this.prisma.$queryRaw`SELECT 1`;
-
-      // Check Redis
-      await this.redis.client.ping();
-
-      return {
-        status: 'ok',
-        timestamp: new Date().toISOString(),
-        services: {
-          database: 'up',
-          redis: 'up',
-        },
-      };
     } catch {
-      throw new ServiceUnavailableException({
-        status: 'error',
-        timestamp: new Date().toISOString(),
-        message: 'One or more services are unavailable.',
-      });
+      services.database = 'down';
     }
+
+    try {
+      await this.redis.client.ping();
+    } catch {
+      services.redis = 'down';
+    }
+
+    const isHealthy =
+      services.database === 'up' &&
+      services.redis === 'up';
+
+    const response = {
+      status: isHealthy ? 'ok' : 'error',
+      timestamp: new Date().toISOString(),
+      services,
+    };
+
+    if (!isHealthy) {
+      throw new ServiceUnavailableException(response);
+    }
+
+    return response;
   }
 }

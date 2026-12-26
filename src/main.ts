@@ -51,13 +51,14 @@ async function bootstrap(): Promise<void> {
   // Graceful shutdown
   app.enableShutdownHooks();
 
-  await app.listen(process.env.PORT ?? 3000);
+  //await app.listen(process.env.PORT ?? 3000);
 
-  console.log(
-    `Tomato Live API running on http://localhost:${process.env.PORT ?? 3000}`,
-  );
+  const port = Number(process.env.PORT) || 3000;
 
-  console.log('Swagger: http://localhost:3000/docs');
+  await app.listen(port, '0.0.0.0');
+
+  console.log(`Tomato Live API running on port ${port}`);
+  console.log(`Swagger: /docs`);
 }
 
 bootstrap();
