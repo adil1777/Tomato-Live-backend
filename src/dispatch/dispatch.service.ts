@@ -13,6 +13,7 @@ import { Queue } from 'bullmq';
 import {
   OfferStatus,
   OrderStatus,
+  RiderAvailability,
 } from '../generated/prisma/client.js';
 
 import { PrismaService } from '../database/prisma.service.js';
@@ -54,10 +55,7 @@ export class DispatchService {
       throw new NotFoundException('Order not found.');
     }
 
-    if (
-      order.status !== OrderStatus.READY ||
-      order.riderId !== null
-    ) {
+    if (order.status !== OrderStatus.READY || order.riderId !== null) {
       this.logger.debug(`Order ${orderId} is not eligible for dispatch.`);
       return;
     }
@@ -158,9 +156,7 @@ export class DispatchService {
           orderId,
           riderId: rider.id,
           status: OfferStatus.PENDING,
-          expiresAt: new Date(
-            Date.now() + OFFER_TIMEOUT_SECONDS * 1000,
-          ),
+          expiresAt: new Date(Date.now() + OFFER_TIMEOUT_SECONDS * 1000),
         },
       });
     });
@@ -209,445 +205,435 @@ export class DispatchService {
     );
   }
 
-  async acceptOffer(
-  userId: string,
-  riderId: string,
-  offerId: string,
-) {
-  return this.prisma.$transaction(async (tx) => {
-    // 1. Verify that the rider belongs to the authenticated user.
-    const rider = await tx.rider.findFirst({
-      where: {
-        id: riderId,
-        userId,
-      },
-      select: {
-        id: true,
-      },
-    });
+  async acceptOffer(userId: string, riderId: string, offerId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      // 1. Verify that the rider belongs to the authenticated user.
+      const rider = await tx.rider.findFirst({
+        where: {
+          id: riderId,
+          userId,
+        },
+        select: {
+          id: true,
+        },
+      });
 
-    if (!rider) {
-      throw new ForbiddenException(
-        'You cannot accept offers for this rider.',
-      );
-    }
+      if (!rider) {
+        throw new ForbiddenException(
+          'You cannot accept offers for this rider.',
+        );
+      }
 
-    // 2. Find the offer to discover its order.
-    const offer = await tx.riderOffer.findUnique({
-      where: { id: offerId },
-      select: {
-        id: true,
-        orderId: true,
-        riderId: true,
-      },
-    });
+      // 2. Find the offer to discover its order.
+      const offer = await tx.riderOffer.findUnique({
+        where: { id: offerId },
+        select: {
+          id: true,
+          orderId: true,
+          riderId: true,
+        },
+      });
 
-    if (!offer) {
-      throw new NotFoundException('Offer not found.');
-    }
+      if (!offer) {
+        throw new NotFoundException('Offer not found.');
+      }
 
-    if (offer.riderId !== riderId) {
-      throw new ForbiddenException(
-        'This offer does not belong to you.',
-      );
-    }
+      if (offer.riderId !== riderId) {
+        throw new ForbiddenException('This offer does not belong to you.');
+      }
 
-    // 3. Lock the order and rider rows in a consistent order.
-    const lockedOrders = await tx.$queryRaw<Array<{ id: string }>>`
+      // 3. Lock the order and rider rows in a consistent order.
+      const lockedOrders = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT id
       FROM orders
       WHERE id = ${offer.orderId}
       FOR UPDATE
     `;
 
-    if (lockedOrders.length === 0) {
-      throw new NotFoundException('Order not found.');
-    }
+      if (lockedOrders.length === 0) {
+        throw new NotFoundException('Order not found.');
+      }
 
-    const lockedRiders = await tx.$queryRaw<Array<{ id: string }>>`
+      const lockedRiders = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT id
       FROM riders
       WHERE id = ${riderId}
       FOR UPDATE
     `;
 
-    if (lockedRiders.length === 0) {
-      throw new NotFoundException('Rider not found.');
-    }
+      if (lockedRiders.length === 0) {
+        throw new NotFoundException('Rider not found.');
+      }
 
-    // 4. Re-read all important data after obtaining locks.
-    const currentOffer = await tx.riderOffer.findUnique({
-      where: { id: offerId },
-    });
-
-    const order = await tx.order.findUnique({
-      where: { id: offer.orderId },
-      select: {
-        id: true,
-        status: true,
-        riderId: true,
-        payment: {
-          select: { status: true },
-        },
-      },
-    });
-
-    const currentRider = await tx.rider.findUnique({
-      where: { id: riderId },
-      select: {
-        availability: true,
-        activeOrders: true,
-        capacity: true,
-      },
-    });
-
-    if (!currentOffer || !order || !currentRider) {
-      throw new NotFoundException('Dispatch data not found.');
-    }
-
-    // 5. Check offer validity.
-    if (currentOffer.status !== OfferStatus.PENDING) {
-      throw new ConflictException('Offer is no longer pending.');
-    }
-
-    if (currentOffer.expiresAt <= new Date()) {
-      await tx.riderOffer.update({
+      // 4. Re-read all important data after obtaining locks.
+      const currentOffer = await tx.riderOffer.findUnique({
         where: { id: offerId },
-        data: { status: OfferStatus.EXPIRED },
       });
 
-      throw new ConflictException('Offer has expired.');
-    }
-
-    // 6. Check order eligibility.
-    if (
-      order.status !== OrderStatus.READY ||
-      order.riderId !== null
-    ) {
-      throw new ConflictException(
-        'Order is no longer available for assignment.',
-      );
-    }
-
-    if (order.payment?.status !== 'SUCCEEDED') {
-      throw new BadRequestException(
-        'Order payment has not been confirmed.',
-      );
-    }
-
-    // 7. Check rider eligibility and capacity.
-    if (
-      currentRider.availability !== 'AVAILABLE' ||
-      currentRider.activeOrders >= currentRider.capacity
-    ) {
-      throw new ConflictException(
-        'Rider is unavailable or has reached capacity.',
-      );
-    }
-
-    // 8. Reserve capacity and assign the order atomically.
-    await tx.rider.update({
-      where: { id: riderId },
-      data: {
-        activeOrders: { increment: 1 },
-        availability:
-          currentRider.activeOrders + 1 >= currentRider.capacity
-            ? 'BUSY'
-            : 'AVAILABLE',
-      },
-    });
-
-    await tx.order.update({
-      where: { id: order.id },
-      data: { riderId },
-    });
-
-    await tx.riderOffer.update({
-      where: { id: offerId },
-      data: {
-        status: OfferStatus.ACCEPTED,
-        acceptedAt: new Date(),
-      },
-    });
-
-    // 9. Cancel competing offers for this order.
-    await tx.riderOffer.updateMany({
-      where: {
-        orderId: order.id,
-        id: { not: offerId },
-        status: OfferStatus.PENDING,
-      },
-      data: {
-        status: OfferStatus.CANCELLED,
-      },
-    });
-
-    await tx.outboxEvent.create({
-      data: {
-        aggregateType: 'ORDER',
-        aggregateId: order.id,
-        eventType: 'RIDER_ASSIGNED',
-        payload: {
-          orderId: order.id,
-          riderId,
-          offerId,
+      const order = await tx.order.findUnique({
+        where: { id: offer.orderId },
+        select: {
+          id: true,
+          status: true,
+          riderId: true,
+          payment: {
+            select: { status: true },
+          },
         },
-        status: 'PENDING',
-      },
+      });
+
+      const currentRider = await tx.rider.findUnique({
+        where: { id: riderId },
+        select: {
+          availability: true,
+          activeOrders: true,
+          capacity: true,
+        },
+      });
+
+      if (!currentOffer || !order || !currentRider) {
+        throw new NotFoundException('Dispatch data not found.');
+      }
+
+      // 5. Check offer validity.
+      if (currentOffer.status !== OfferStatus.PENDING) {
+        throw new ConflictException('Offer is no longer pending.');
+      }
+
+      if (currentOffer.expiresAt <= new Date()) {
+        await tx.riderOffer.update({
+          where: { id: offerId },
+          data: { status: OfferStatus.EXPIRED },
+        });
+
+        throw new ConflictException('Offer has expired.');
+      }
+
+      // 6. Check order eligibility.
+      if (order.status !== OrderStatus.READY || order.riderId !== null) {
+        throw new ConflictException(
+          'Order is no longer available for assignment.',
+        );
+      }
+
+      if (order.payment?.status !== 'SUCCEEDED') {
+        throw new BadRequestException('Order payment has not been confirmed.');
+      }
+
+      // 7. Check rider eligibility and capacity.
+      if (
+        currentRider.availability !== 'AVAILABLE' ||
+        currentRider.activeOrders >= currentRider.capacity
+      ) {
+        throw new ConflictException(
+          'Rider is unavailable or has reached capacity.',
+        );
+      }
+
+      // 8. Reserve capacity and assign the order atomically.
+      await tx.rider.update({
+        where: { id: riderId },
+        data: {
+          activeOrders: { increment: 1 },
+          availability:
+            currentRider.activeOrders + 1 >= currentRider.capacity
+              ? 'BUSY'
+              : 'AVAILABLE',
+        },
+      });
+
+      await tx.order.update({
+        where: { id: order.id },
+        data: { riderId },
+      });
+
+      await tx.riderOffer.update({
+        where: { id: offerId },
+        data: {
+          status: OfferStatus.ACCEPTED,
+          acceptedAt: new Date(),
+        },
+      });
+
+      // 9. Cancel competing offers for this order.
+      await tx.riderOffer.updateMany({
+        where: {
+          orderId: order.id,
+          id: { not: offerId },
+          status: OfferStatus.PENDING,
+        },
+        data: {
+          status: OfferStatus.CANCELLED,
+        },
+      });
+
+      await tx.outboxEvent.create({
+        data: {
+          aggregateType: 'ORDER',
+          aggregateId: order.id,
+          eventType: 'RIDER_ASSIGNED',
+          payload: {
+            orderId: order.id,
+            riderId,
+            offerId,
+          },
+          status: 'PENDING',
+        },
+      });
+
+      return {
+        success: true,
+        message: 'Order assigned successfully.',
+        orderId: order.id,
+        riderId,
+        offerId,
+      };
     });
+  }
+
+  async rejectOffer(
+    userId: string,
+    riderId: string,
+    offerId: string,
+    reason?: string,
+  ) {
+    const result = await this.prisma.$transaction(async (tx) => {
+      const offer = await tx.riderOffer.findUnique({
+        where: { id: offerId },
+        select: {
+          id: true,
+          orderId: true,
+          riderId: true,
+          status: true,
+          expiresAt: true,
+        },
+      });
+
+      if (!offer) {
+        throw new NotFoundException('Offer not found.');
+      }
+
+      const rider = await tx.rider.findFirst({
+        where: {
+          id: riderId,
+          userId,
+        },
+        select: { id: true },
+      });
+
+      if (!rider || offer.riderId !== riderId) {
+        throw new ForbiddenException('You cannot reject this offer.');
+      }
+
+      if (offer.status !== OfferStatus.PENDING) {
+        throw new ConflictException('Offer is no longer pending.');
+      }
+
+      const now = new Date();
+
+      if (offer.expiresAt <= now) {
+        await tx.riderOffer.update({
+          where: { id: offerId },
+          data: { status: OfferStatus.EXPIRED },
+        });
+
+        return {
+          expired: true,
+          orderId: offer.orderId,
+        };
+      }
+
+      await tx.riderOffer.update({
+        where: { id: offerId },
+        data: { status: OfferStatus.REJECTED },
+      });
+
+      await tx.outboxEvent.create({
+        data: {
+          aggregateType: 'ORDER',
+          aggregateId: offer.orderId,
+          eventType: 'RIDER_OFFER_REJECTED',
+          payload: {
+            orderId: offer.orderId,
+            riderId,
+            offerId,
+            reason: reason ?? null,
+          },
+          status: 'PENDING',
+        },
+      });
+
+      return {
+        expired: false,
+        orderId: offer.orderId,
+      };
+    });
+
+    await this.enqueueDispatch(result.orderId);
 
     return {
       success: true,
-      message: 'Order assigned successfully.',
-      orderId: order.id,
-      riderId,
-      offerId,
+      message: result.expired
+        ? 'Offer expired. Dispatch retry scheduled.'
+        : 'Offer rejected. Another rider will be considered.',
     };
-  });
-}
+  }
 
-async rejectOffer(
-  userId: string,
-  riderId: string,
-  offerId: string,
-  reason?: string,
-) {
-  const result = await this.prisma.$transaction(async (tx) => {
-    const offer = await tx.riderOffer.findUnique({
-      where: { id: offerId },
-      select: {
-        id: true,
-        orderId: true,
-        riderId: true,
-        status: true,
-        expiresAt: true,
-      },
-    });
-
-    if (!offer) {
-      throw new NotFoundException('Offer not found.');
-    }
-
-    const rider = await tx.rider.findFirst({
+  async getRiderOffers(userId: string, riderId: string) {
+    const rider = await this.prisma.rider.findFirst({
       where: {
         id: riderId,
         userId,
       },
-      select: { id: true },
-    });
-
-    if (!rider || offer.riderId !== riderId) {
-      throw new ForbiddenException(
-        'You cannot reject this offer.',
-      );
-    }
-
-    if (offer.status !== OfferStatus.PENDING) {
-      throw new ConflictException('Offer is no longer pending.');
-    }
-
-    const now = new Date();
-
-    if (offer.expiresAt <= now) {
-      await tx.riderOffer.update({
-        where: { id: offerId },
-        data: { status: OfferStatus.EXPIRED },
-      });
-
-      return {
-        expired: true,
-        orderId: offer.orderId,
-      };
-    }
-
-    await tx.riderOffer.update({
-      where: { id: offerId },
-      data: { status: OfferStatus.REJECTED },
-    });
-
-    await tx.outboxEvent.create({
-      data: {
-        aggregateType: 'ORDER',
-        aggregateId: offer.orderId,
-        eventType: 'RIDER_OFFER_REJECTED',
-        payload: {
-          orderId: offer.orderId,
-          riderId,
-          offerId,
-          reason: reason ?? null,
-        },
-        status: 'PENDING',
-      },
-    });
-
-    return {
-      expired: false,
-      orderId: offer.orderId,
-    };
-  });
-
-  await this.enqueueDispatch(result.orderId);
-
-  return {
-    success: true,
-    message: result.expired
-      ? 'Offer expired. Dispatch retry scheduled.'
-      : 'Offer rejected. Another rider will be considered.',
-  };
-}
-
-async getRiderOffers(userId: string, riderId: string) {
-  const rider = await this.prisma.rider.findFirst({
-    where: {
-      id: riderId,
-      userId,
-    },
-    select: {
-      id: true,
-    },
-  });
-
-  if (!rider) {
-    throw new ForbiddenException(
-      'You cannot access offers for this rider.',
-    );
-  }
-
-  const offers = await this.prisma.riderOffer.findMany({
-    where: {
-      riderId,
-      status: OfferStatus.PENDING,
-      expiresAt: {
-        gt: new Date(),
-      },
-    },
-    select: {
-      id: true,
-      orderId: true,
-    },
-    orderBy: {
-      offeredAt: 'desc',
-    },
-  });
-
-  return {
-    offers: offers.map((offer) => ({
-      offer_id: offer.id,
-      order_id: offer.orderId,
-    })),
-  };
-}
-
-async releaseRiderCapacity(
-  orderId: string,
-  terminalStatus: OrderStatus,
-): Promise<void> {
-  if (
-    terminalStatus !== OrderStatus.DELIVERED &&
-    terminalStatus !== OrderStatus.CANCELLED
-  ) {
-    throw new ConflictException(
-      'Capacity can only be released for terminal order statuses.',
-    );
-  }
-
-  await this.prisma.$transaction(async (tx) => {
-    const lockedOrders = await tx.$queryRaw<
-      Array<{ id: string }>
-    >`
-      SELECT id
-      FROM orders
-      WHERE id = ${orderId}
-      FOR UPDATE
-    `;
-
-    if (lockedOrders.length === 0) {
-      throw new NotFoundException('Order not found.');
-    }
-
-    const order = await tx.order.findUnique({
-      where: { id: orderId },
       select: {
         id: true,
-        riderId: true,
-        status: true,
-      },
-    });
-
-    if (!order) {
-      throw new NotFoundException('Order not found.');
-    }
-
-    // Idempotent: a terminal order cannot release capacity again.
-    if (
-      order.status === OrderStatus.DELIVERED ||
-      order.status === OrderStatus.CANCELLED
-    ) {
-      return;
-    }
-
-    if (order.status !== terminalStatus) {
-      throw new ConflictException(
-        'Order status must be updated before releasing capacity.',
-      );
-    }
-
-    if (!order.riderId) {
-      return;
-    }
-
-    await tx.$queryRaw`
-      SELECT id
-      FROM riders
-      WHERE id = ${order.riderId}
-      FOR UPDATE
-    `;
-
-    const rider = await tx.rider.findUnique({
-      where: { id: order.riderId },
-      select: {
-        id: true,
-        activeOrders: true,
-        capacity: true,
       },
     });
 
     if (!rider) {
-      throw new NotFoundException('Rider not found.');
+      throw new ForbiddenException('You cannot access offers for this rider.');
     }
 
-    if (rider.activeOrders <= 0) {
+    const offers = await this.prisma.riderOffer.findMany({
+      where: {
+        riderId,
+        status: OfferStatus.PENDING,
+        expiresAt: {
+          gt: new Date(),
+        },
+      },
+      select: {
+        id: true,
+        orderId: true,
+      },
+      orderBy: {
+        offeredAt: 'desc',
+      },
+    });
+
+    return {
+      offers: offers.map((offer) => ({
+        offer_id: offer.id,
+        order_id: offer.orderId,
+      })),
+    };
+  }
+
+  async releaseRiderCapacity(
+    orderId: string,
+    terminalStatus: OrderStatus,
+  ): Promise<void> {
+    if (
+      terminalStatus !== OrderStatus.DELIVERED &&
+      terminalStatus !== OrderStatus.CANCELLED
+    ) {
       throw new ConflictException(
-        'Rider capacity counter is inconsistent.',
+        'Capacity can only be released for terminal order statuses.',
       );
     }
 
-    const nextActiveOrders = rider.activeOrders - 1;
+    await this.prisma.$transaction(async (tx) => {
+      const lockedOrders = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id
+    FROM orders
+    WHERE id = ${orderId}
+    FOR UPDATE
+  `;
 
-    await tx.rider.update({
-      where: { id: rider.id },
-      data: {
-        activeOrders: nextActiveOrders,
-        availability:
-          nextActiveOrders < rider.capacity
-            ? RiderAvailability.AVAILABLE
-            : RiderAvailability.BUSY,
-      },
-    });
+      if (lockedOrders.length === 0) {
+        throw new NotFoundException('Order not found.');
+      }
 
-    await tx.orderEvent.create({
-      data: {
-        orderId,
-        fromStatus: terminalStatus,
-        toStatus: terminalStatus,
-        eventType: 'RIDER_CAPACITY_RELEASED',
-        metadata: {
-          riderId: rider.id,
-          activeOrders: nextActiveOrders,
+      const order = await tx.order.findUnique({
+        where: { id: orderId },
+        select: {
+          id: true,
+          riderId: true,
+          status: true,
         },
-      },
-    });
-  });
-}
+      });
 
+      if (!order) {
+        throw new NotFoundException('Order not found.');
+      }
+
+      // Capacity can only be released after a terminal status.
+      if (
+        order.status !== OrderStatus.DELIVERED &&
+        order.status !== OrderStatus.CANCELLED
+      ) {
+        throw new ConflictException(
+          'Order status must be updated before releasing capacity.',
+        );
+      }
+
+      // Idempotency: do not release capacity twice.
+      const existingReleaseEvent = await tx.orderEvent.findFirst({
+        where: {
+          orderId,
+          eventType: 'RIDER_CAPACITY_RELEASED',
+        },
+        select: { id: true },
+      });
+
+      if (existingReleaseEvent) {
+        return;
+      }
+
+      if (!order.riderId) {
+        return;
+      }
+
+      // Lock rider to prevent concurrent capacity modifications.
+      await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id
+    FROM riders
+    WHERE id = ${order.riderId}
+    FOR UPDATE
+  `;
+
+      const rider = await tx.rider.findUnique({
+        where: { id: order.riderId },
+        select: {
+          id: true,
+          activeOrders: true,
+          capacity: true,
+        },
+      });
+
+      if (!rider) {
+        throw new NotFoundException('Rider not found.');
+      }
+
+      if (rider.activeOrders <= 0) {
+        throw new ConflictException('Rider capacity counter is inconsistent.');
+      }
+
+      const nextActiveOrders = rider.activeOrders - 1;
+
+      await tx.rider.update({
+        where: { id: rider.id },
+        data: {
+          activeOrders: nextActiveOrders,
+          availability:
+            nextActiveOrders < rider.capacity
+              ? RiderAvailability.AVAILABLE
+              : RiderAvailability.BUSY,
+        },
+      });
+
+      await tx.orderEvent.create({
+        data: {
+          orderId,
+          fromStatus: order.status,
+          toStatus: order.status,
+          eventType: 'RIDER_CAPACITY_RELEASED',
+          metadata: {
+            riderId: rider.id,
+            activeOrders: nextActiveOrders,
+          },
+        },
+      });
+    });
+  }
 }
