@@ -88,7 +88,7 @@ export class OutboxService {
 
       const ids = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT id
-      FROM "OutboxEvent"
+      FROM outbox_events
       WHERE
         (
           status = 'PENDING'
