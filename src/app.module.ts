@@ -45,14 +45,37 @@ import { HealthModule } from './health/health.module.js';
 
     BullModule.forRootAsync({
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
-        connection: {
-          host: config.getOrThrow<string>('redis.host'),
-          port: config.getOrThrow<number>('redis.port'),
-          password: config.get<string>('redis.password') || undefined,
-          maxRetriesPerRequest: null,
-        },
-      }),
+      useFactory: (config: ConfigService) => {
+        const redisUrl = config.get<string>('redis.url');
+
+        if (redisUrl) {
+          const parsedUrl = new URL(redisUrl);
+
+          return {
+            connection: {
+              host: parsedUrl.hostname,
+              port: Number(parsedUrl.port) || 6379,
+              username: parsedUrl.username
+                ? decodeURIComponent(parsedUrl.username)
+                : undefined,
+              password: parsedUrl.password
+                ? decodeURIComponent(parsedUrl.password)
+                : undefined,
+              ...(parsedUrl.protocol === 'rediss:' ? { tls: {} } : {}),
+              maxRetriesPerRequest: null,
+            },
+          };
+        }
+
+        return {
+          connection: {
+            host: config.getOrThrow<string>('redis.host'),
+            port: config.getOrThrow<number>('redis.port'),
+            password: config.get<string>('redis.password') || undefined,
+            maxRetriesPerRequest: null,
+          },
+        };
+      },
     }),
 
     DatabaseModule,
@@ -69,7 +92,7 @@ import { HealthModule } from './health/health.module.js';
     NotificationsModule,
     HealthModule,
   ],
-   controllers: [AppController],
+  controllers: [AppController],
   providers: [
     AppService,
     {

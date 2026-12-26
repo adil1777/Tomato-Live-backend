@@ -1,5 +1,4 @@
-
-import  Joi from 'joi';
+import Joi from 'joi';
 
 export const envValidationSchema = Joi.object({
   NODE_ENV: Joi.string()
@@ -10,15 +9,25 @@ export const envValidationSchema = Joi.object({
 
   API_PREFIX: Joi.string().default('api'),
 
-  DATABASE_URL: Joi.string().uri({
-    scheme: ['postgresql'],
-  }).required(),
+  DATABASE_URL: Joi.string()
+    .uri({
+      scheme: ['postgresql'],
+    })
+    .required(),
 
-  REDIS_HOST: Joi.string().required(),
+  REDIS_URL: Joi.string()
+    .uri({ scheme: ['redis', 'rediss'] })
+    .optional(),
+
+  REDIS_HOST: Joi.string().when('REDIS_URL', {
+    is: Joi.exist(),
+    then: Joi.optional(),
+    otherwise: Joi.required(),
+  }),
 
   REDIS_PORT: Joi.number().port().default(6379),
 
-  REDIS_PASSWORD: Joi.string().min(8).required(),
+  REDIS_PASSWORD: Joi.string().allow('').optional(),
 
   JWT_ACCESS_SECRET: Joi.string().min(32).required(),
 

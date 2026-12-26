@@ -15,19 +15,26 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   readonly client: Redis;
 
   constructor(private readonly configService: ConfigService) {
-    this.client = new Redis({
-      host: this.configService.getOrThrow<string>('redis.host'),
+    const redisUrl = this.configService.get<string>('redis.url');
 
-      port: this.configService.getOrThrow<number>('redis.port'),
-
-      password: this.configService.getOrThrow<string>('redis.password'),
-
+    const redisOptions = {
       lazyConnect: true,
-
       maxRetriesPerRequest: null,
-
       enableReadyCheck: true,
-    });
+    };
+
+    if (redisUrl) {
+      // Render: connect using REDIS_URL
+      this.client = new Redis(redisUrl, redisOptions);
+    } else {
+      // Local: connect using REDIS_HOST + REDIS_PORT + REDIS_PASSWORD
+      this.client = new Redis({
+        host: this.configService.getOrThrow<string>('redis.host'),
+        port: this.configService.getOrThrow<number>('redis.port'),
+        password: this.configService.get<string>('redis.password') || undefined,
+        ...redisOptions,
+      });
+    }
 
     this.client.on('error', (error) => {
       this.logger.error(`Redis connection error: ${error.message}`);
