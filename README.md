@@ -1,126 +1,681 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Tomato Live — Order Dispatch & Real-Time Tracking Backend
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+A scalable, concurrency-safe food delivery backend built with **NestJS, TypeScript, PostgreSQL, Redis, and BullMQ**.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+Tomato Live is designed to coordinate food orders, restaurant status updates, rider allocation, payment events, and real-time customer tracking. The system prioritizes correctness under concurrent requests, asynchronous processing, and reliable order-state transitions.
 
-## Description
+---
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+## Table of Contents
 
-## Project setup
+- [Overview](#overview)
+- [Key Features](#key-features)
+- [Technology Stack](#technology-stack)
+- [Architecture](#architecture)
+- [Order Lifecycle](#order-lifecycle)
+- [Dispatch and Concurrency Strategy](#dispatch-and-concurrency-strategy)
+- [Data Storage](#data-storage)
+- [API Reference](#api-reference)
+- [Getting Started](#getting-started)
+- [Environment Configuration](#environment-configuration)
+- [Running the Application](#running-the-application)
+- [Testing](#testing)
+- [Evaluation Support](#evaluation-support)
+- [Deployment](#deployment)
+- [Feature Status](#feature-status)
+- [Engineering Trade-offs](#engineering-trade-offs)
+- [AI Usage Disclosure](#ai-usage-disclosure)
 
-```bash
-$ npm install
+---
+
+## Overview
+
+Tomato Live addresses a food delivery dispatch problem with the following requirements:
+
+- Support approximately **50,000 orders per day** in a single city.
+- Assign the nearest eligible rider when an order becomes ready.
+- Prevent an order from being assigned to multiple riders.
+- Never exceed a rider's delivery capacity.
+- Automatically handle expired rider offers and retry assignment.
+- Ingest rider location updates every five seconds.
+- Provide customers with real-time order and rider tracking.
+
+The application uses a modular monolith architecture: independently organized NestJS modules run as one deployable application.
+
+Dispatch operations are processed asynchronously rather than blocking order-related HTTP requests.
+
+---
+
+## Key Features
+
+### Authentication and Authorization
+- JWT-based authentication.
+- Role-based access control.
+- Access-token and refresh-token workflows.
+- Hashed refresh-token storage.
+- Session revocation and logout.
+- Request validation and centralized error handling.
+
+### Order Management
+- Idempotent order creation using `Idempotency-Key`.
+- Explicit order lifecycle and transition validation.
+- Order status management.
+- Order and order-item persistence.
+- Protection against invalid state transitions.
+
+### Rider Location and Dispatch
+- Redis GEO-based rider proximity lookup.
+- Rider availability and location tracking.
+- Stale rider detection using a 60-second timeout.
+- Asynchronous dispatch through BullMQ.
+- Time-limited rider offers.
+- Offer expiration and reassignment.
+- Rider capacity validation.
+
+### Reliable Event Processing
+- Transactional outbox pattern.
+- PostgreSQL-backed event persistence.
+- Batched event claiming.
+- `FOR UPDATE SKIP LOCKED` for concurrent workers.
+- Retry tracking and failed-event handling.
+
+### Payments
+- Signed payment webhook verification.
+- HMAC-SHA256 signature validation.
+- Webhook event deduplication.
+- Payment event processing.
+
+### Real-Time Tracking
+- Server-Sent Events (SSE).
+- Live order tracking updates.
+- Rider location and order status updates.
+
+---
+
+## Technology Stack
+
+| Component | Technology |
+|---|---|
+| Runtime | Node.js |
+| Language | TypeScript |
+| Backend Framework | NestJS |
+| Database | PostgreSQL |
+| ORM | Prisma |
+| Cache and Geospatial Search | Redis |
+| Background Jobs | BullMQ |
+| Real-Time Communication | Server-Sent Events |
+| Authentication | JWT |
+| API Documentation | Swagger / OpenAPI |
+| Validation | Joi and NestJS validation |
+| Testing | Vitest |
+| Containerization | Docker Compose |
+
+---
+
+## Architecture
+
+The application follows a modular monolith architecture with asynchronous background processing.
+
+### High-Level Architecture
+
+```mermaid
+flowchart TB
+    Client[Customer / Restaurant / Rider]
+    API[NestJS API]
+    Auth[Authentication Module]
+    Orders[Orders Module]
+    Dispatch[Dispatch Module]
+    Location[Location Module]
+    Payment[Payments Module]
+    Outbox[Outbox Module]
+    Queue[BullMQ / Redis]
+    Worker[Dispatch Worker]
+    DB[(PostgreSQL)]
+    GEO[(Redis GEO)]
+    SSE[SSE Tracking Gateway]
+
+    Client --> API
+    API --> Auth
+    API --> Orders
+    API --> Location
+    API --> Payment
+
+    Orders --> DB
+    Orders --> Outbox
+    Outbox --> DB
+
+    Dispatch --> Queue
+    Queue --> Worker
+    Worker --> DB
+    Worker --> GEO
+
+    Location --> GEO
+    Location --> SSE
+    Worker --> SSE
+    SSE --> Client
 ```
 
-## Compile and run the project
+### Module Responsibilities
 
-```bash
-# development
-$ npm run start
+| Module | Responsibility |
+|---|---|
+| Auth | Authentication, JWT, sessions and roles |
+| Orders | Order creation, retrieval and lifecycle |
+| Dispatch | Rider selection, offers and assignment |
+| Riders | Rider availability, capacity and offers |
+| Location | Rider location ingestion and geospatial queries |
+| Payments | Payment webhook verification and processing |
+| Outbox | Reliable event persistence and processing |
+| Notifications | User notification management |
+| Tracking | Real-time tracking using SSE |
+| Evaluation | Controlled test-actor generation |
 
-# watch mode
-$ npm run start:dev
+---
 
-# production mode
-$ npm run start:prod
+## Order Lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> PLACED
+    PLACED --> ACCEPTED
+    ACCEPTED --> READY
+    READY --> PICKED_UP
+    PICKED_UP --> DELIVERED
+
+    PLACED --> CANCELLED
+    ACCEPTED --> CANCELLED
+    READY --> CANCELLED
 ```
 
-## Run tests
+Order transitions are validated by the backend. Invalid transitions are rejected instead of silently modifying the order state.
+
+Payment success is handled through a signed webhook. The order must not be treated as accepted before successful payment processing.
+
+---
+
+## Dispatch and Concurrency Strategy
+
+The dispatch workflow is designed to keep rider allocation out of the synchronous HTTP request lifecycle.
+
+### Dispatch Flow
+
+1. The restaurant marks an order as ready.
+2. The application creates or persists the dispatch event.
+3. A background job is queued.
+4. The dispatch worker searches for nearby eligible riders.
+5. The closest eligible rider receives an offer.
+6. The rider has a limited time to accept.
+7. If the offer expires, another eligible rider can be considered.
+8. A successful assignment updates the order and rider state.
+
+### Preventing Duplicate Assignments
+
+The implementation combines database transactions, row-level locking, and rider-capacity validation.
+
+Important safeguards include:
+
+- PostgreSQL transactions for related state changes.
+- Row-level locking where concurrent workers claim events.
+- `FOR UPDATE SKIP LOCKED` for outbox event claiming.
+- Rider capacity constraints.
+- Atomic updates to assignment-related records.
+- Offer status and expiration checks.
+
+The database is treated as the source of truth for persistent order and assignment state. Redis is used for fast geospatial lookups and transient operational data.
+
+### Handling Expired Offers
+
+Expired offers are not treated as successful assignments. The dispatch workflow can retry with another eligible rider, subject to the order's current state and rider availability.
+
+---
+
+## Data Storage
+
+### PostgreSQL
+
+PostgreSQL stores durable application data, including:
+
+- Users and authentication sessions.
+- Customers, restaurants and riders.
+- Orders and order items.
+- Payments and webhook events.
+- Rider offers.
+- Rider location history.
+- Order events.
+- Idempotency records.
+- Outbox events.
+- Notifications.
+
+Prisma manages schema definitions, database migrations, and application-level database operations.
+
+### Redis
+
+Redis is used for:
+
+- Rider GEO indexing.
+- Fast proximity searches.
+- Recent rider location data.
+- Rider location freshness and expiry.
+- BullMQ job processing and queue coordination.
+- Real-time event distribution where configured.
+
+PostgreSQL remains the durable source of truth; Redis data can be rebuilt or refreshed from persistent state where applicable.
+
+---
+
+## API Reference
+
+Base URL:
+
+```text
+/api
+```
+
+Swagger documentation:
+
+```text
+/docs
+```
+
+### Authentication
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/auth/register` | Register an account |
+| POST | `/api/auth/login` | Authenticate |
+| POST | `/api/auth/refresh` | Refresh access token |
+| POST | `/api/auth/logout` | Revoke session |
+| GET | `/api/auth/me` | Get authenticated user |
+
+### Orders
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/orders` | Create an order |
+| POST | `/api/orders/:id/status` | Update order status |
+| GET | `/api/orders/:id` | Retrieve order |
+| GET | `/api/orders/:id/track` | Get tracking information |
+| GET | `/api/orders/:id/track/stream` | Subscribe to SSE updates |
+
+Order creation requires an `Idempotency-Key` header.
+
+Example:
+
+```http
+POST /api/orders
+Authorization: Bearer <access_token>
+Idempotency-Key: unique-request-key
+Content-Type: application/json
+```
+
+### Riders
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/riders/:id/location` | Submit rider location |
+| GET | `/api/riders/:id/location` | Retrieve rider location |
+| GET | `/api/riders/:id/offers` | Retrieve rider offers |
+| POST | `/api/riders/:id/offers/:offerId/accept` | Accept an offer |
+| POST | `/api/riders/:id/offers/:offerId/reject` | Reject an offer |
+
+### Payments
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/payments/webhook` | Process signed payment webhook |
+
+Webhook requests require an `X-Signature` header.
+
+### Notifications
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/notifications` | Retrieve notifications |
+| GET | `/api/notifications/unread-count` | Get unread count |
+| POST | `/api/notifications/:id/read` | Mark notification as read |
+
+### Evaluation
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/eval/actors` | Generate evaluation actors |
+
+The evaluation endpoint is controlled by the `ENABLE_EVAL_ACTORS` configuration flag.
+
+For exact request and response schemas, authentication requirements, and status codes, refer to Swagger.
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+Install the following:
+
+- Node.js 24 or a compatible supported runtime.
+- npm.
+- Docker and Docker Compose.
+- Git.
+
+### 1. Clone the Repository
 
 ```bash
-# unit tests
-$ npm run test
-
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
+git clone https://github.com/adil1777/Tomato-Live-backend.git
+cd Tomato-Live-backend
 ```
+
+### 2. Install Dependencies
+
+```bash
+npm install
+```
+
+### 3. Configure Environment Variables
+
+```bash
+cp .env.example .env
+```
+
+On Windows PowerShell:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Update `.env` with your local configuration.
+
+### 4. Start Infrastructure
+
+```bash
+docker compose up -d
+```
+
+This starts the PostgreSQL and Redis services.
+
+### 5. Generate Prisma Client
+
+```bash
+npx prisma generate
+```
+
+### 6. Apply Database Migrations
+
+For a fresh development database:
+
+```bash
+npx prisma migrate deploy
+```
+
+For creating new development migrations, use:
+
+```bash
+npx prisma migrate dev
+```
+
+### 7. Start the Application
+
+Development:
+
+```bash
+npm run start:dev
+```
+
+Production build:
+
+```bash
+npm run build
+npm run start:prod
+```
+
+The API is available at:
+
+```text
+http://localhost:3000/api
+```
+
+Swagger:
+
+```text
+http://localhost:3000/docs
+```
+
+---
+
+## Environment Configuration
+
+Create a `.env` file using the following template.
+
+### `.env.example`
+
+```env
+# Application
+NODE_ENV=development
+PORT=3000
+
+# PostgreSQL
+DATABASE_URL=postgresql://tomato_user:YOUR_PASSWORD@localhost:5432/tomato_live
+
+# Redis - local configuration
+REDIS_HOST=localhost
+REDIS_PORT=6379
+REDIS_PASSWORD=YOUR_REDIS_PASSWORD
+
+# Alternatively, configure a managed Redis service
+# REDIS_URL=rediss://YOUR_REDIS_CONNECTION_URL
+
+# Authentication
+JWT_ACCESS_SECRET=REPLACE_WITH_A_SECURE_RANDOM_SECRET
+JWT_REFRESH_SECRET=REPLACE_WITH_A_DIFFERENT_SECURE_RANDOM_SECRET
+
+# Payment webhook
+PAYMENT_WEBHOOK_SECRET=REPLACE_WITH_WEBHOOK_SECRET
+
+# Evaluation
+ENABLE_EVAL_ACTORS=false
+```
+
+**Security notes:**
+
+- Never commit `.env` or production credentials.
+- Use separate secrets for access and refresh tokens.
+- Use managed secret storage for production deployments.
+- Use TLS-enabled connections for managed database and Redis services where supported.
+- Rotate any credential that has been exposed.
+
+---
+
+## Testing
+
+The project uses Vitest for automated tests.
+
+Run unit tests:
+
+```bash
+npm run test
+```
+
+Run tests in watch mode:
+
+```bash
+npm run test:watch
+```
+
+Run end-to-end tests:
+
+```bash
+npm run test:e2e
+```
+
+Run tests with coverage, if configured:
+
+```bash
+npm run test:cov
+```
+
+Important scenarios to validate:
+
+- Authentication and role authorization.
+- Duplicate order creation with the same idempotency key.
+- Invalid order state transitions.
+- Rider capacity enforcement.
+- Concurrent rider assignment attempts.
+- Offer acceptance and expiration.
+- Stale rider location handling.
+- Payment webhook signature verification.
+- Duplicate webhook delivery.
+- Outbox event retries and recovery.
+- SSE tracking updates.
+
+Only report tests as passing when they have actually been executed successfully.
+
+---
+
+## Evaluation Support
+
+The project includes a controlled actor-generation endpoint for automated evaluation.
+
+Enable it through:
+
+```env
+ENABLE_EVAL_ACTORS=true
+```
+
+Endpoint:
+
+```http
+POST /api/eval/actors
+Content-Type: application/json
+```
+
+Example request:
+
+```json
+{
+  "riders": 10,
+  "restaurants": 2,
+  "customers": 10,
+  "near": {
+    "lat": 28.6139,
+    "lng": 77.2090
+  },
+  "rider_capacity": 2
+}
+```
+
+The endpoint generates evaluation actors and returns their identifiers and authentication tokens.
+
+Use the returned tokens for subsequent API requests. Do not use hardcoded production credentials for evaluation.
+
+Disable actor generation in environments where it is not required.
+
+---
 
 ## Deployment
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+The backend is deployed on Render.
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+**Production API:**
 
-```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
-```
+https://tomato-llve-api-backend.onrender.com
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+**Health Check:**
 
-## Observability
+https://tomato-llve-api-backend.onrender.com/api/health
 
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
+**Swagger Documentation:**
 
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
+https://tomato-llve-api-backend.onrender.com/docs
 
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
+The production environment uses managed PostgreSQL and Redis-compatible infrastructure.
 
-This project is already instrumented. To connect it, run this and approve the code it prints at [observe.nestjs.com/link](https://observe.nestjs.com/link) - signing up for free if you have no account:
+Required production configuration includes:
 
-```bash
-$ npx @nestjs/observe link
-```
+- Production database connection.
+- Managed Redis connection.
+- JWT secrets.
+- Payment webhook secret.
+- Evaluation flag configuration.
+- Database migrations applied before application startup.
 
-It writes the app key and secret into `.env` and makes every `nest start` script (`start`, `start:dev`, `start:debug`) load it. In production, set `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in the environment instead.
+The deployment must retain access to its database and Redis services for background dispatch and tracking functionality.
 
-Or do it by hand: create an application and an API key at [observe.nestjs.com](https://observe.nestjs.com), and set the pair as `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in the environment the app runs in.
+---
 
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
+## Feature Status
 
-## Resources
+| Feature | Status |
+|---|---|
+| JWT authentication and role-based access | Implemented |
+| Refresh-token session management | Implemented |
+| Idempotent order creation | Implemented |
+| Order lifecycle management | Implemented |
+| Redis GEO rider location | Implemented |
+| Background dispatch using BullMQ | Implemented |
+| Rider offers and expiration handling | Implemented |
+| Rider capacity constraints | Implemented |
+| Transactional outbox processing | Implemented |
+| Payment webhook verification | Implemented |
+| SSE tracking | Implemented |
+| Notifications | Implemented |
+| AI-powered support endpoint | Verify implementation |
+| Load testing at 50,000 orders/day | Not yet benchmarked |
 
-Check out a few resources that may come in handy when working with NestJS:
+Feature status describes implementation, not independently verified production performance. Update this table after the final test run.
 
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
+---
 
-## Support
+## Engineering Trade-offs
 
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
+### Modular Monolith Instead of Microservices
 
-## Stay in touch
+A modular monolith keeps deployment and operational complexity manageable while maintaining clear module boundaries. It also allows transactional operations within a single application and database.
 
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
+### PostgreSQL for Durable State
 
-## License
+Orders, assignments, payment records, and event history require durable consistency. PostgreSQL is used as the primary source of truth.
 
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+### Redis for Fast Geospatial Queries
+
+Rider proximity searches need low-latency access. Redis GEO provides an efficient way to locate nearby riders without repeatedly scanning the full rider table.
+
+### BullMQ for Asynchronous Dispatch
+
+Dispatch processing can take longer than a typical HTTP request. A queue allows independent workers to process jobs, retry failures, and handle bursts of incoming orders.
+
+### Transactional Outbox
+
+Writing business state and publishing an event to an external queue are not one atomic operation. The outbox pattern persists events in PostgreSQL so that a worker can publish them reliably.
+
+### SSE for Customer Tracking
+
+SSE is suitable for server-to-client live updates and simpler to operate than a bidirectional WebSocket connection when customers mainly receive tracking information.
+
+---
+
+## AI Usage Disclosure
+
+AI tools were used as development assistance for:
+
+- Discussing architecture and design trade-offs.
+- Reviewing implementation approaches.
+- Debugging TypeScript, NestJS, Prisma, Redis, and deployment issues.
+- Improving documentation and identifying edge cases.
+
+The implementation was developed and integrated manually using VS Code. AI-generated suggestions were reviewed, tested, and adapted before being incorporated.
+
+No claim of independently generated or fully autonomous implementation is made. The developer is responsible for understanding and explaining the submitted code.
+
+---
+
+## Author
+
+**Mohd Adil**
+
+Backend / Software Developer
+
+- GitHub: https://github.com/adil1777
+- Project: Tomato Live — Order Dispatch & Real-Time Tracking Backend
+
+---
+
+**Built with a focus on correctness, concurrency safety, reliability, and maintainable backend architecture.**
