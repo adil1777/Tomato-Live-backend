@@ -24,6 +24,7 @@ import { OutboxModule } from './outbox/outbox.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
+import { HealthModule } from './health/health.module.js';
 
 @Module({
   imports: [
@@ -66,6 +67,7 @@ import { AppService } from './app.service.js';
     PaymentsModule,
     OutboxModule,
     NotificationsModule,
+    HealthModule,
   ],
    controllers: [AppController],
   providers: [
